@@ -36,6 +36,23 @@ internal sealed class LinuxMemoryEngineComponent : EngineComponent, IPlatformMem
     /// Linux equivalent of the Win32 <c>GlobalMemoryStatusEx</c> page-file report: the commit
     /// limit and the still uncommitted remainder come from <c>/proc/meminfo</c>.
     /// </summary>
+    /// <summary>Memory figures from /proc/meminfo for the game's allocation-failure log (SE2 4.1.1.90+).</summary>
+    public string GetMemoryStatus()
+    {
+        try
+        {
+            var parts = new List<string>();
+            foreach (string line in File.ReadLines("/proc/meminfo"))
+                foreach (string key in new[] { "MemTotal:", "MemAvailable:", "SwapFree:", "CommitLimit:", "Committed_AS:" })
+                    if (line.StartsWith(key, StringComparison.Ordinal)) parts.Add($"{key.TrimEnd(':')} {ReadMeminfoBytes(line) / (1024 * 1024)} MiB");
+            return parts.Count > 0 ? string.Join(", ", parts) : "Memory status unavailable.";
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            return "Memory status unavailable.";
+        }
+    }
+
     public bool TryGetCommitInfo(out long availableCommitBytes, out long commitLimitBytes)
     {
         availableCommitBytes = 0L;

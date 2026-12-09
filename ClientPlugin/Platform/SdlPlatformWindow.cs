@@ -266,10 +266,11 @@ public sealed unsafe class SdlPlatformWindow : IPlatformWindow
         }
     }
 
-    public void Present(nint swapChain, int syncInterval, int flags)
+    public int Present(nint swapChain, int syncInterval, int flags)
     {
         void** vtable = *(void***)swapChain;
-        _ = ((delegate* unmanaged<nint, uint, uint, int>)vtable[8])(
+        // SE2 4.1.1.90 reads the HRESULT.
+        return ((delegate* unmanaged<nint, uint, uint, int>)vtable[8])(
             swapChain,
             (uint)syncInterval,
             (uint)flags
