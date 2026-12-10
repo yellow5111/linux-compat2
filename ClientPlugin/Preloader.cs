@@ -27,7 +27,10 @@ public static class Preloader
     public static void Patch(AssemblyDefinition asmDef)
     {
         if (asmDef.Name.Name == "VRage.Library")
+        {
             NativeMemoryPrepatch.Apply(asmDef);
+            PathCasePrepatch.Apply(asmDef);
+        }
         else if (asmDef.Name.Name == "VRage.Steam")
             SteamPrepatch.Apply(asmDef);
     }

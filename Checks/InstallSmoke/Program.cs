@@ -75,14 +75,16 @@ AppDomain.CurrentDomain.AssemblyResolve += (_, resolveArgs) =>
 
 try
 {
+    Assembly library = CheckLibraryPrepatch(game2);
     CheckSteamPrepatch(game2);
     Preloader.Initialize();
     Preloader.Finish();
     int patchedMethods = Harmony.GetAllPatchedMethods().Count();
-    if (patchedMethods != 83)
+    if (patchedMethods != 82)
         throw new InvalidOperationException(
-            $"Expected 83 patched methods, found {patchedMethods}."
+            $"Expected 82 patched methods, found {patchedMethods}."
         );
+    CheckNoPathCaseHarmonyPatches(library);
     CheckTimestampPatches();
     Console.WriteLine($"OK: {patchedMethods} LinuxCompat methods patched against {game2}");
     return 0;
@@ -227,4 +229,139 @@ static void CheckSteamPrepatch(string game2)
         ?? throw new MissingMethodException(downloadItem.Name, "MoveNext");
     System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(moveNext.MethodHandle);
     Console.WriteLine($"OK: prepared {component.FullName}.{downloadItem.Name}.MoveNext");
+}
+
+// Applies the VRage.Library Cecil rewrites the preloader performs, loads the rewritten assembly
+// before Harmony runs, force-JITs every rewritten method, and exercises the path-case methods
+// against a real mixed-case directory on disk.
+static Assembly CheckLibraryPrepatch(string game2)
+{
+    const BindingFlags any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    string patched = Path.Combine(
+        Path.GetTempPath(),
+        $"LinuxCompat-LibraryPrepatch-{Environment.ProcessId}"
+    );
+    Directory.CreateDirectory(patched);
+    string output = Path.Combine(patched, "VRage.Library.dll");
+
+    var resolver = new Mono.Cecil.DefaultAssemblyResolver();
+    resolver.AddSearchDirectory(game2);
+    using (
+        var assembly = Mono.Cecil.AssemblyDefinition.ReadAssembly(
+            Path.Combine(game2, "VRage.Library.dll"),
+            new Mono.Cecil.ReaderParameters { AssemblyResolver = resolver }
+        )
+    )
+    {
+        NativeMemoryPrepatch.Apply(assembly);
+        PathCasePrepatch.Apply(assembly);
+        assembly.MainModule.Attributes |= Mono.Cecil.ModuleAttributes.ILOnly;
+        assembly.Write(output);
+    }
+
+    Assembly library = Assembly.LoadFrom(output);
+    foreach (
+        (string typeName, string methodName) in new[]
+        {
+            ("Keen.VRage.Library.Memory.NativeMemory", "get_TotalAllocated"),
+            ("Keen.VRage.Library.Memory.NativeMemory", "Allocate"),
+            ("Keen.VRage.Library.Memory.NativeMemory", "GetAllocationSize"),
+            ("Keen.VRage.Library.Memory.NativeMemory", "Free"),
+            ("Keen.VRage.Library.Filesystem.FileSystemHelpers", "ToLowerInvariantCached"),
+            ("Keen.VRage.Library.Filesystem.FileSystemHelpers", "NormalizePath"),
+            ("Keen.VRage.Library.Filesystem.NativeFileSystem", "TryOpenReadSafeHandle"),
+        }
+    )
+    {
+        MethodInfo method =
+            library.GetType(typeName, throwOnError: true)!.GetMethod(methodName, any)
+            ?? throw new MissingMethodException(typeName, methodName);
+        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+        Console.WriteLine($"OK: prepared {typeName}.{methodName}");
+    }
+
+    Type helpers = library.GetType("Keen.VRage.Library.Filesystem.FileSystemHelpers", true)!;
+    MethodInfo toLower = helpers.GetMethod("ToLowerInvariantCached", any)!;
+    MethodInfo normalize = helpers.GetMethod("NormalizePath", any)!;
+    Type nativeFsType = library.GetType("Keen.VRage.Library.Filesystem.NativeFileSystem", true)!;
+    MethodInfo tryOpen = nativeFsType.GetMethod("TryOpenReadSafeHandle", any)!;
+
+    string probeRoot = Path.Combine(
+        Path.GetTempPath(),
+        $"LinuxCompat-PathCaseProbe-{Environment.ProcessId}"
+    );
+    try
+    {
+        string mixedDir = Path.Combine(probeRoot, "SaveGames", "Default SE2 Online World");
+        Directory.CreateDirectory(mixedDir);
+        string mixedFile = Path.Combine(mixedDir, "SessionComponents.vrb");
+        File.WriteAllText(mixedFile, "ok");
+
+        string preserved = (string)toLower.Invoke(null, [mixedDir])!;
+        if (preserved != mixedDir)
+            throw new InvalidOperationException(
+                $"ToLowerInvariantCached altered existing mixed-case path: expected '{mixedDir}', got '{preserved}'."
+            );
+
+        string resolved = (string)toLower.Invoke(null, [mixedFile.ToLowerInvariant()])!;
+        if (resolved != mixedFile)
+            throw new InvalidOperationException(
+                $"ToLowerInvariantCached failed to resolve lowercase path: expected '{mixedFile}', got '{resolved}'."
+            );
+
+        string normalized = (string)normalize.Invoke(null, [@"Mixed\Sub\..\File.Def"])!;
+        if (normalized != "Mixed/File.Def")
+            throw new InvalidOperationException(
+                $"NormalizePath returned '{normalized}', expected 'Mixed/File.Def'."
+            );
+
+        object nativeFs = Activator.CreateInstance(nativeFsType, nonPublic: true)!;
+        Type optionsType = tryOpen.GetParameters()[3].ParameterType;
+        object?[] openArgs =
+        [
+            mixedFile.ToLowerInvariant(),
+            null,
+            FileShare.Read,
+            Enum.ToObject(optionsType, 0),
+        ];
+        bool opened = (bool)tryOpen.Invoke(nativeFs, openArgs)!;
+        if (!opened || openArgs[1] is not IDisposable handle)
+            throw new InvalidOperationException(
+                "NativeFileSystem.TryOpenReadSafeHandle failed to open lowercase path to mixed-case file."
+            );
+        handle.Dispose();
+        Console.WriteLine("OK: PathCasePrepatch resolved mixed-case paths and opened handle");
+    }
+    finally
+    {
+        if (Directory.Exists(probeRoot))
+            Directory.Delete(probeRoot, recursive: true);
+    }
+
+    return library;
+}
+
+static void CheckNoPathCaseHarmonyPatches(Assembly library)
+{
+    const BindingFlags any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    foreach (
+        (string typeName, string methodName) in new[]
+        {
+            ("Keen.VRage.Library.Filesystem.FileSystemHelpers", "ToLowerInvariantCached"),
+            ("Keen.VRage.Library.Filesystem.FileSystemHelpers", "NormalizePath"),
+            ("Keen.VRage.Library.Filesystem.NativeFileSystem", "TryOpenReadSafeHandle"),
+        }
+    )
+    {
+        MethodInfo method = library.GetType(typeName, true)!.GetMethod(methodName, any)!;
+        if (Harmony.GetPatchInfo(method) != null)
+            throw new InvalidOperationException(
+                $"{typeName}.{methodName} still has a Harmony patch installed."
+            );
+    }
+    Console.WriteLine("OK: no Harmony detours on prepatched VRage.Library path methods");
 }
