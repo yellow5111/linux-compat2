@@ -14,7 +14,7 @@ namespace ClientPlugin.Patches.Rendering;
 /// <c>amd_fidelityfx_loader_dx12.dll</c>. The bundled dependencies supply that as
 /// <c>libamd_fidelityfx_loader_dx12.so</c>, built from the FidelityFX SDK. Only the
 /// FSR 3.1.5 provider is in it: FSR 4.x has no source, so it cannot be part of a
-/// Linux build. Forcing <c>ForceUseFSR_3_1</c> makes the renderer ask for the
+/// Linux build. Clearing <c>PreferFSR4</c> makes the renderer ask for the
 /// provider that exists — the game's own "FSR upscaler provider selected: …" log
 /// line then names it — instead of picking a default that may not be there.
 ///
@@ -43,7 +43,7 @@ internal static class UpsamplingPatch
 
     static void Postfix(ref DRSSettings __result)
     {
-        __result.ForceUseFSR_3_1 = true;
+        __result.PreferFSR4 = false;
 
         if (__result.AAMode != AAMode.FSR || Available.Value)
             return;
