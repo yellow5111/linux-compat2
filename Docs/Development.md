@@ -92,3 +92,11 @@ The check requests FSR with the bundled FidelityFX loader. Run it again with
 `--without-fsr` after the Game2 path to simulate an unloadable library. Both runs
 check that the renderer's FSR and temporal upscaling flags agree with the effective
 mode and that the player's stored settings stay intact.
+
+## Game versions
+
+LinuxCompat 1.1.8 targets SE2 4.2.0.1559 (Playtest). It still compiles against 4.1.1.97,
+but 4.2 rewrote the flora renderer, so the 4.1 flora proxy fix is gone and players on
+4.1.1.97 should stay on 1.1.7. SE2 4.2 also renamed the Havok wrapper exports of
+`VRage.Physics.Native.dll` (`Hk*` to `vr*`), so the dependency archive needs a
+`libVRage.Physics.Native.so` built from 4.2.

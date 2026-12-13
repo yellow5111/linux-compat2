@@ -104,10 +104,20 @@ internal static class ProgramMainPatch
     }
 }
 
-[HarmonyPatch(typeof(GameApp), nameof(GameApp.CreateEngine), typeof(string[]))]
+[HarmonyPatch]
 [HarmonyPatchCategory("Finish")]
 internal static class GameAppCreateEnginePatch
 {
+    // SE2 4.2 renamed GameApp to Game2. Resolving by name keeps the 4.1 build compiling.
+    internal static readonly Type GameType = typeof(Program).Assembly.GetType("Keen.Game2.Game2")
+        ?? typeof(Program).Assembly.GetType("Keen.Game2.GameApp")
+        ?? throw new TypeLoadException(
+            "[LinuxCompat] Neither Keen.Game2.Game2 nor Keen.Game2.GameApp exists."
+        );
+
+    private static MethodBase TargetMethod() =>
+        TranspilerHelpers.FindMethod(GameType, "CreateEngine", typeof(string[]));
+
     private static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions
     )
@@ -149,10 +159,17 @@ internal static class GameAppCreateEnginePatch
     }
 }
 
-[HarmonyPatch(typeof(GameApp), nameof(GameApp.AddRender12), typeof(EngineBuilder))]
+[HarmonyPatch]
 [HarmonyPatchCategory("Finish")]
 internal static class GameAppAddRender12Patch
 {
+    private static MethodBase TargetMethod() =>
+        TranspilerHelpers.FindMethod(
+            GameAppCreateEnginePatch.GameType,
+            "AddRender12",
+            typeof(EngineBuilder)
+        );
+
     private static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions
     )
@@ -200,15 +217,31 @@ internal static class GameAppAddRender12Patch
         GameAppPatch.ConfigureRender(engine.Configure<RenderConfigurationObjectBuilder>(), render);
 }
 
-[HarmonyPatch(
-    typeof(GameAppComponent),
-    nameof(GameAppComponent.WaitForPinning),
-    typeof(TimeSpan),
-    typeof(string)
-)]
+[HarmonyPatch]
 [HarmonyPatchCategory("Finish")]
 internal static class GameAppWaitForPinningPatch
 {
+    // SE2 4.2 moved the timed UI pin wait from GameAppComponent.WaitForPinning
+    // to BootstrapMainMenuLoaderComponent.WaitForUIPinning with the same parameters.
+    private static MethodBase TargetMethod()
+    {
+        Assembly game = typeof(Program).Assembly;
+        Type? loader = game.GetType("Keen.Game2.Bootstrap.MainMenu.BootstrapMainMenuLoaderComponent");
+        return loader != null
+            ? TranspilerHelpers.FindMethod(
+                loader,
+                "WaitForUIPinning",
+                typeof(TimeSpan),
+                typeof(string)
+            )
+            : TranspilerHelpers.FindMethod(
+                game.GetType("Keen.Game2.GameAppComponent", true)!,
+                "WaitForPinning",
+                typeof(TimeSpan),
+                typeof(string)
+            );
+    }
+
     private static bool Prefix(ref TimeSpan __0, ref Keen.VRage.Library.Threading.Task __result) =>
         GameAppComponentPatch.Prefix(ref __0, ref __result);
 }

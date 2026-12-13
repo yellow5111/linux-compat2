@@ -81,9 +81,9 @@ try
     Preloader.Initialize();
     Preloader.Finish();
     int patchedMethods = Harmony.GetAllPatchedMethods().Count();
-    if (patchedMethods != 82)
+    if (patchedMethods != 81)
         throw new InvalidOperationException(
-            $"Expected 82 patched methods, found {patchedMethods}."
+            $"Expected 81 patched methods, found {patchedMethods}."
         );
     CheckNoPathCaseHarmonyPatches(library);
     CheckTimestampPatches();

@@ -273,6 +273,8 @@ internal sealed class LinuxWindowsEngineComponent : EngineComponent, IPlatformWi
     private bool _delayShowing;
     private bool _applicationReady;
     private bool _shutdownHandled;
+    private readonly object _titleLock = new();
+    private string? _windowTitle;
 
     public nint WindowHandle { get; set; }
     public IPlatformWindow Window { get; private set; } = null!;
@@ -310,12 +312,26 @@ internal sealed class LinuxWindowsEngineComponent : EngineComponent, IPlatformWi
 
     public void SetRenderWindow(IPlatformWindow window)
     {
-        Window = window;
+        lock (_titleLock)
+        {
+            Window = window;
+            if (_windowTitle != null)
+                (window as SdlPlatformWindow)?.SetTitle(_windowTitle);
+        }
         WindowHandle = window.WindowHandle;
         if (window is SdlPlatformWindow sdlWindow)
             sdlWindow.SetShowAllowed(!_hidden && (!_delayShowing || _applicationReady));
         if (_hidden || (_delayShowing && !_applicationReady))
             window.Hide();
+    }
+
+    public void SetWindowTitle(string title)
+    {
+        lock (_titleLock)
+        {
+            _windowTitle = title;
+            (Window as SdlPlatformWindow)?.SetTitle(title);
+        }
     }
 
     public void DelayWindowShowingUntilApplicationIsReady()

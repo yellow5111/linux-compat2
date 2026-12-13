@@ -625,8 +625,15 @@ internal static class WaitCpuPatch
             nameof(FrameDispatcher.GetD3DFence)
         );
 
+    // SE2 4.2 moved the fence wait into the WaitQueue local function of the public WaitCPU(ulong).
     private static MethodBase TargetMethod() =>
-        TranspilerHelpers.FindMethodContaining(typeof(FrameDispatcher), "g__WaitCPU|");
+        TranspilerHelpers.FindMethodContaining(
+            typeof(FrameDispatcher),
+            typeof(FrameDispatcher).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+                .Any(method => method.Name.Contains("g__WaitQueue|", StringComparison.Ordinal))
+                ? "g__WaitQueue|"
+                : "g__WaitCPU|"
+        );
 
     /// <summary>Inserts the Linux fence poll after the fence lookup in the WaitCPU local
     /// function of FrameDispatcher.FlushAllQueuesAndWaitCpu. The poll jumps to the label the

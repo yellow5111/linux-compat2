@@ -210,6 +210,8 @@ public sealed unsafe class SdlPlatformWindow : IPlatformWindow
 
     public void Hide() => SdlThread.Invoke(() => SDL_HideWindow(_window));
 
+    public void SetTitle(string title) => SdlThread.Invoke(() => SDL_SetWindowTitle(_window, title));
+
     public void OnModeChanged(
         bool fullscreenMode,
         int width,
@@ -842,6 +844,10 @@ public sealed unsafe class SdlPlatformWindow : IPlatformWindow
 
     [DllImport(Sdl, EntryPoint = "SDL_CreateWindow", CharSet = CharSet.Ansi)]
     private static extern nint SDL_CreateWindow(string title, int width, int height, ulong flags);
+
+    [DllImport(Sdl, EntryPoint = "SDL_SetWindowTitle", CharSet = CharSet.Ansi)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SDL_SetWindowTitle(nint window, string title);
 
     [DllImport(Sdl, EntryPoint = "SDL_GetWindowID")]
     private static extern uint SDL_GetWindowID(nint window);
