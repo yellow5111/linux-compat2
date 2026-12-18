@@ -721,6 +721,18 @@ public sealed unsafe class SdlPlatformWindow : IPlatformWindow
         }
     }
 
+    internal void RequestResize(Vector2I size)
+    {
+        if (size.X <= 0 || size.Y <= 0) return;
+        SdlThread.Invoke(() =>
+        {
+            if (_window == 0) return;
+            UpdateRenderTargetSize(size);
+            ResizeWindowForRenderTarget();
+            RefreshSnapshot();
+        });
+    }
+
     private Vector2I ResizeWindowForRenderTarget()
     {
         float density = SDL_GetWindowPixelDensity(_window);

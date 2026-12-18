@@ -73,6 +73,8 @@ internal sealed class LinuxPlatformFactory : IPlatformFactory
 
         public void SetNativeExceptionHandler(Action<nint> handler) { }
 
+        public bool TryGetSystemSleepTime(out TimeSpan time) { time = default; return false; }
+
         public bool CheckDevelopmentParentProcess() => false;
 
         /// <summary>

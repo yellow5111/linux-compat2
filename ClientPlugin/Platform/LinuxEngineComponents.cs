@@ -280,6 +280,14 @@ internal sealed class LinuxWindowsEngineComponent : EngineComponent, IPlatformWi
     public IPlatformWindow Window { get; private set; } = null!;
     public TimeSpan DoubleClickTime => TimeSpan.FromMilliseconds(500);
     public Vector2I DoubleClickSize => new(4, 4);
+    public bool IsWindowHung => false;
+    public Vector2I? GetWindowSize() => Window?.ClientSize;
+    public bool RequestWindowResize(Vector2I size)
+    {
+        if (Window is not SdlPlatformWindow sdl || size.X <= 0 || size.Y <= 0) return false;
+        sdl.RequestResize(size);
+        return true;
+    }
 
     [Init]
     private void Init(PlatformObjectBuilder objectBuilder)
