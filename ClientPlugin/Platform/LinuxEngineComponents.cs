@@ -60,39 +60,77 @@ internal sealed class LinuxMemoryEngineComponent : EngineComponent, IPlatformMem
     }
 
     /// <summary>
-    /// Linux equivalent of the Win32 <c>GlobalMemoryStatusEx</c> page-file report: the commit
-    /// limit and the still uncommitted remainder come from <c>/proc/meminfo</c>.
+    /// Estimate Linux memory headroom. The commit ledger is a hard constraint in strict
+    /// overcommit mode only. MemAvailable accounts for reclaimable RAM without counting
+    /// compressed swap as additional physical memory.
     /// </summary>
     public bool TryGetCommitInfo(out long availableCommitBytes, out long commitLimitBytes)
     {
-        availableCommitBytes = 0L;
-        commitLimitBytes = 0L;
-        long committedBytes = 0L;
-
+        availableCommitBytes = 0;
+        commitLimitBytes = 0;
+        long memTotal = 0, memAvailable = -1, committedBytes = -1;
         try
         {
+            bool strict = File.ReadAllText("/proc/sys/vm/overcommit_memory").Trim() == "2";
             foreach (string line in File.ReadLines("/proc/meminfo"))
             {
-                if (line.StartsWith("CommitLimit:", StringComparison.Ordinal))
+                if (line.StartsWith("MemTotal:", StringComparison.Ordinal))
+                    memTotal = ReadMeminfoBytes(line);
+                else if (line.StartsWith("MemAvailable:", StringComparison.Ordinal))
+                    memAvailable = ReadMeminfoBytes(line);
+                else if (line.StartsWith("CommitLimit:", StringComparison.Ordinal))
                     commitLimitBytes = ReadMeminfoBytes(line);
                 else if (line.StartsWith("Committed_AS:", StringComparison.Ordinal))
                     committedBytes = ReadMeminfoBytes(line);
             }
+
+            if (strict)
+            {
+                if (commitLimitBytes <= 0 || committedBytes < 0) return false;
+                availableCommitBytes = Math.Max(0, commitLimitBytes - committedBytes);
+            }
+            else
+            {
+                if (memTotal <= 0 || memAvailable < 0) return false;
+                commitLimitBytes = memTotal;
+                availableCommitBytes = memAvailable;
+            }
+            ApplyCgroupLimit(ref availableCommitBytes, ref commitLimitBytes);
+            return true;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
-        catch (UnauthorizedAccessException)
+    }
+
+    private static void ApplyCgroupLimit(ref long available, ref long limit)
+    {
+        const string root = "/sys/fs/cgroup";
+        var entry = File.ReadLines("/proc/self/cgroup")
+            .FirstOrDefault(line => line.StartsWith("0::/", StringComparison.Ordinal));
+        if (entry == null) return;
+
+        string directory = Path.GetFullPath(Path.Combine(root, entry[4..]));
+        while (directory == root || directory.StartsWith(root + "/", StringComparison.Ordinal))
         {
-            return false;
+            try
+            {
+                if (long.TryParse(File.ReadAllText(Path.Combine(directory, "memory.max")).Trim(), out long max))
+                {
+                    long current = long.Parse(File.ReadAllText(Path.Combine(directory, "memory.current")).Trim(),
+                        CultureInfo.InvariantCulture);
+                    available = Math.Min(available, Math.Max(0, max - current));
+                    limit = Math.Min(limit, max);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or OverflowException)
+            {
+                // Controllers can be absent or inaccessible at individual levels.
+            }
+            if (directory == root) break;
+            directory = Path.GetDirectoryName(directory)!;
         }
-
-        if (commitLimitBytes <= 0)
-            return false;
-
-        availableCommitBytes = Math.Max(0L, commitLimitBytes - committedBytes);
-        return true;
     }
 
     private static long ReadMeminfoBytes(string line)
