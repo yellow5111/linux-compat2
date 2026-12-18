@@ -122,6 +122,7 @@ internal static class ReadyToRun
         "VRage.Render.dll",
         "VRage.Render12.dll",
         "VRage.Scripting.dll",
+        "VRage.Scripting.Client.dll",
         "VRage.ShaderBuilder.dll",
         "VRage.Steam.dll",
         "VRage.UI.Shared.dll",
